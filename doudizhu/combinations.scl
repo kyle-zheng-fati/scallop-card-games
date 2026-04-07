@@ -1,0 +1,234 @@
+// ============================================================
+// SCALLOP TUTORIAL - Dou Di Zhu: Card Combination Validation
+// ============================================================
+// This file teaches COMPLEX RULES, NEGATION, ARITHMETIC, and
+// AGGREGATION in Scallop by validating Dou Di Zhu plays.
+//
+// Dou Di Zhu (斗地主) is China's most popular card game.
+// Valid plays: single, pair, triple, triple+single, triple+pair,
+// straight (5+), bomb (four-of-a-kind), rocket (both jokers).
+// ============================================================
+
+// ============================================================
+// Lesson 1: DDZ Rank Ordering
+// ============================================================
+// In DDZ, the rank order differs from standard poker:
+//   3 < 4 < 5 < ... < K < A < 2 < Black Joker < Red Joker
+// We map standard ranks to DDZ "values" for comparison.
+// Standard rank 2 becomes DDZ value 15 (above Ace=14).
+// Jokers use ranks 16 (black) and 17 (red) directly.
+// ============================================================
+
+// DDZ value mapping: (standard_rank, ddz_value)
+// Ranks 3-14 keep their values; rank 2 (standard) -> value 15
+rel ddz_value = {
+  (3, 3), (4, 4), (5, 5), (6, 6), (7, 7),       // 3 through 7: same value
+  (8, 8), (9, 9), (10, 10), (11, 11), (12, 12),  // 8 through Q: same value
+  (13, 13), (14, 14),                              // K=13, A=14
+  (2, 15),                                         // 2 is HIGHER than A in DDZ
+  (16, 16), (17, 17)                               // Black Joker=16, Red Joker=17
+}
+
+// ============================================================
+// Lesson 2: Input Relation (Type Declaration)
+// ============================================================
+// "type" declares the schema of an INPUT relation.
+// This relation will be populated from Python using add_facts().
+// Each fact is (rank, suit) representing a card in the play.
+// ============================================================
+
+// The cards a player wants to play this turn
+type play(rank: i32, suit: String)
+
+// ============================================================
+// Lesson 3: Aggregation - Counting
+// ============================================================
+// Scallop aggregation syntax:
+//   result := count(binding_vars: formula)
+//
+// "binding_vars" are the variables being counted over.
+// The formula describes which tuples to count.
+// ============================================================
+
+// Count how many cards of each rank are in the play.
+// "n := count(s: play(r, s))" means: for each rank r,
+// count the number of distinct suits s where play(r, s) holds.
+rel play_rank_count(r, n) = n := count(s: play(r, s))
+
+// Count the total number of cards in the play.
+// We count distinct (r, s) pairs to get the total.
+rel play_size(n) = n := count(r, s: play(r, s))
+
+// ============================================================
+// Lesson 4: Simple Combination Rules
+// ============================================================
+// A nullary relation (no arguments) acts as a boolean flag.
+// If the relation has any facts, it's "true"; otherwise "false".
+// ============================================================
+
+// Single: exactly one card played
+rel is_single() = play_size(1)
+
+// Pair: exactly two cards, both the same rank
+// play_rank_count(_, 2) means "some rank has count 2"
+rel is_pair() = play_size(2) and play_rank_count(_, 2)
+
+// Triple: exactly three cards, all the same rank
+rel is_triple() = play_size(3) and play_rank_count(_, 3)
+
+// Bomb: exactly four cards, all the same rank (beats everything!)
+rel is_bomb() = play_size(4) and play_rank_count(_, 4)
+
+// ============================================================
+// Lesson 5: Multi-Condition Rules
+// ============================================================
+// Combine multiple conditions with "and" for conjunction.
+// Use variables to relate different parts of the rule.
+// ============================================================
+
+// Rocket: both jokers played together (unbeatable!)
+// Rank 16 = Black Joker, Rank 17 = Red Joker
+// We check both are present AND exactly 2 cards total.
+rel is_rocket() = play(16, _) and play(17, _) and play_size(2)
+
+// ============================================================
+// Lesson 6: Negation (~) for Exclusion
+// ============================================================
+// "~relation()" means "relation is NOT true".
+// This is STRATIFIED negation: the negated relation must be
+// fully computed before this rule fires.
+//
+// We need negation because 4 cards could be a bomb OR
+// a triple+single. We must exclude bombs from triple+single.
+// ============================================================
+
+// Helper: identify ranks that appear exactly 3 times
+rel has_triple_rank(r) = play_rank_count(r, 3)
+
+// Triple + Single: 4 cards where one rank has 3 copies.
+// Use ~is_bomb() to exclude four-of-a-kind!
+rel is_triple_single() = play_size(4) and has_triple_rank(_) and ~is_bomb()
+
+// Helper: identify ranks that appear exactly 2 times
+rel has_pair_rank(r) = play_rank_count(r, 2)
+
+// Triple + Pair: 5 cards where one rank has 3 and another has 2.
+// r1 != r2 ensures the triple and pair are different ranks.
+rel is_triple_pair() = play_size(5) and has_triple_rank(r1) and has_pair_rank(r2) and r1 != r2
+
+// ============================================================
+// Lesson 7: Recursive Rules & Arithmetic
+// ============================================================
+// Scallop supports RECURSION: a relation can reference itself.
+// Combined with arithmetic (r + 1, n + 1), this lets us
+// check sequences like straights.
+//
+// A straight in DDZ: 5+ consecutive ranks, only 3-14 allowed.
+// (Rank 2 and jokers cannot be in straights.)
+// ============================================================
+
+// All distinct ranks present in the play (for straight checking)
+rel play_has_rank(r) = play(r, _)
+
+// Check adjacency: rank r and rank r+1 are both present in the play
+// This is a simple non-recursive way to verify consecutive ranks.
+rel adjacent_ranks(r) = play_has_rank(r) and play_has_rank(r + 1) and r >= 3 and r + 1 <= 14
+
+// Count distinct ranks in the play (for straight validation)
+// Cast to i32 so it can be compared with play_size_i
+rel play_rank_distinct(n as i32) = n := count(r: play_has_rank(r))
+
+// Convert play_size to i32 for comparison
+rel play_size_i(n as i32) = play_size(n)
+
+// Count the number of adjacent pairs: if we have n distinct ranks
+// forming a straight, there should be exactly (n-1) adjacent pairs.
+// Cast to i32 for arithmetic comparison with other i32 values.
+rel adjacent_count(n as i32) = n := count(r: adjacent_ranks(r))
+
+// Detect invalid ranks for straights (rank 2=standard maps to 15, jokers 16/17)
+// If any card has rank outside 3-14, it cannot be part of a straight.
+rel has_invalid_straight_rank() = play_has_rank(r) and (r < 3 or r > 14)
+
+// A valid straight: all cards are singles (each rank appears once),
+// the number of distinct ranks equals the total cards played,
+// at least 5 cards, no invalid ranks, and consecutive (n-1 adjacencies).
+rel is_straight() =
+  ~has_invalid_straight_rank() and            // no ranks outside 3-14
+  play_size_i(total) and                      // total cards played
+  play_rank_distinct(num_ranks) and           // distinct ranks
+  num_ranks == total and                      // each rank appears exactly once
+  total >= 5 and                              // at least 5 cards
+  adjacent_count(adj) and                     // number of adjacent rank pairs
+  adj == num_ranks - 1                        // consecutive: n ranks need n-1 adjacencies
+
+// ============================================================
+// Lesson 8: Consecutive Pairs (连对)
+// ============================================================
+// 3+ consecutive ranks, each appearing exactly twice.
+// E.g., 33-44-55 is a valid consecutive pair play.
+// ============================================================
+
+// Ranks that appear exactly twice in the play (in valid range for sequences)
+rel pair_rank(r) = play_rank_count(r, 2) and r >= 3 and r <= 14
+
+// Count how many pair ranks exist (cast to i32 for arithmetic)
+rel pair_rank_count(n as i32) = n := count(r: pair_rank(r))
+
+// Adjacent pair ranks: both r and r+1 are pair ranks
+rel adjacent_pair_ranks(r) = pair_rank(r) and pair_rank(r + 1)
+
+// Count adjacent pair rank links (cast to i32 for arithmetic)
+rel adjacent_pair_count(n as i32) = n := count(r: adjacent_pair_ranks(r))
+
+// Detect invalid ranks for consecutive pairs
+rel has_invalid_pair_rank() = play_has_rank(r) and (r < 3 or r > 14)
+
+// Valid consecutive pairs: all ranks are pairs, consecutive, >= 3 pairs.
+// Similar logic to straights: n pair ranks need n-1 adjacencies.
+// Total cards = 2 * number of pair ranks.
+rel is_consec_pairs() =
+  ~has_invalid_pair_rank() and                // no invalid ranks
+  play_size_i(total) and                      // total cards played
+  pair_rank_count(num_pairs) and              // number of distinct pair ranks
+  total == num_pairs * 2 and                  // all cards accounted for by pairs
+  num_pairs >= 3 and                          // at least 3 consecutive pairs
+  adjacent_pair_count(adj) and                // adjacent pair links
+  adj == num_pairs - 1                        // consecutive: n pairs need n-1 links
+
+// ============================================================
+// Lesson 9: Disjunction (OR) for Combined Validation
+// ============================================================
+// "or" combines alternative conditions.
+// If ANY sub-condition is true, the whole rule fires.
+// ============================================================
+
+// Master validation: is this a legal DDZ play?
+rel is_valid_play() =
+  is_single() or           // Single card
+  is_pair() or             // Pair of same rank
+  is_triple() or           // Three of same rank
+  is_triple_single() or    // Three + one kicker
+  is_triple_pair() or      // Three + a pair kicker
+  is_straight() or         // 5+ consecutive singles
+  is_consec_pairs() or     // 3+ consecutive pairs
+  is_bomb() or             // Four of a kind
+  is_rocket()              // Both jokers (unbeatable)
+
+// ============================================================
+// Lesson 10: Extracting the Combination Type
+// ============================================================
+// We produce a string label for the detected combination.
+// Each rule fires only if the corresponding type matches.
+// ============================================================
+
+// Label the combination type for display
+rel combo_type("Rocket") = is_rocket()
+rel combo_type("Bomb") = is_bomb()
+rel combo_type("Straight") = is_straight()
+rel combo_type("Consecutive Pairs") = is_consec_pairs()
+rel combo_type("Triple+Pair") = is_triple_pair()
+rel combo_type("Triple+Single") = is_triple_single()
+rel combo_type("Triple") = is_triple()
+rel combo_type("Pair") = is_pair()
+rel combo_type("Single") = is_single()

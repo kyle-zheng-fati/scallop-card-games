@@ -1,0 +1,66 @@
+// ============================================================
+// SCALLOP TUTORIAL - Lesson 1: Relations & Facts
+// ============================================================
+// File: shared/cards.scl
+//
+// In Scallop, everything is a RELATION -- a named set of tuples.
+// Think of each relation as a database table.
+//
+// Syntax:  rel <name> = { <tuple>, <tuple>, ... }
+//
+// This file defines the shared card foundation used by
+// both Poker and Dou Di Zhu.
+// ============================================================
+
+// --- Suits: a relation of strings ---
+// Each fact is a single-element tuple.
+rel suit = {"hearts", "diamonds", "clubs", "spades"}
+
+// --- Standard ranks (2 through Ace) ---
+// We use integers for easy comparison and arithmetic.
+// 2=2, 3=3, ..., 10=10, J=11, Q=12, K=13, A=14
+rel rank = {2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14}
+
+// --- Rank display names ---
+// A 2-column relation mapping rank number -> display string.
+rel rank_name = {
+  (2, "2"), (3, "3"), (4, "4"), (5, "5"), (6, "6"),
+  (7, "7"), (8, "8"), (9, "9"), (10, "10"),
+  (11, "J"), (12, "Q"), (13, "K"), (14, "A")
+}
+
+// ============================================================
+// Lesson 2: Rules (Derived Relations)
+// ============================================================
+// A RULE derives new facts from existing ones.
+// Syntax:  rel head(vars) = body(conditions)
+//
+// "and" means both conditions must hold.
+// This rule generates all 52 cards (13 ranks x 4 suits).
+// ============================================================
+
+rel card(r, s) = rank(r) and suit(s)
+
+// --- Suit symbols for display ---
+rel suit_symbol = {
+  ("hearts", "♥"), ("diamonds", "♦"),
+  ("clubs", "♣"), ("spades", "♠")
+}
+
+// --- Card display: combines rank name + suit symbol ---
+rel card_display(r, s, name, sym) =
+  rank_name(r, name) and suit_symbol(s, sym)
+
+// ============================================================
+// Lesson 3: Comparison & Ordering
+// ============================================================
+// Scallop supports arithmetic and comparison in rule bodies.
+// This is useful for determining which card beats which.
+// ============================================================
+
+// "rank r1 beats rank r2" (higher rank wins)
+rel rank_beats(r1, r2) = rank(r1) and rank(r2) and r1 > r2
+
+// --- Query to verify card generation ---
+// Uncomment to test: should produce 52 tuples
+// query card

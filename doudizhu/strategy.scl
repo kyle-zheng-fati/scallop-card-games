@@ -1,0 +1,139 @@
+// ============================================================
+// SCALLOP TUTORIAL - Dou Di Zhu: Probabilistic Strategy
+// ============================================================
+// This file teaches PROBABILISTIC REASONING in Scallop.
+//
+// Core idea: after seeing your hand, you don't know exactly
+// which cards opponents hold. Probabilistic facts let us
+// model this uncertainty and reason under it.
+//
+// Use with: scallopy.ScallopContext(provenance="topkproofs")
+// ============================================================
+
+// ============================================================
+// Lesson 1: Input Relations
+// ============================================================
+// These relations are populated from Python at runtime.
+// "type" declares the schema without providing facts.
+// ============================================================
+
+// Cards in your hand (known with certainty)
+type my_hand(rank: i32, suit: String)
+
+// Cards that have already been played (known with certainty)
+type played_card(rank: i32, suit: String)
+
+// Cards that are unseen (not in your hand, not yet played)
+// These are the cards that COULD be in opponent hands.
+type unseen_card(rank: i32, suit: String)
+
+// ============================================================
+// Lesson 2: Probabilistic Facts
+// ============================================================
+// Syntax:  rel PROB::relation(args) = condition
+//
+// PROB is a floating-point probability (0.0 to 1.0).
+// This is the CORE of probabilistic programming!
+//
+// In DDZ, 34 cards are unseen after the deal (54 - 20 for you).
+// If opponent A has 17 cards, each unseen card has a ~50%
+// chance of being with A vs B.
+// ============================================================
+
+// Each unseen card has a 50% probability of being held by opponent A.
+// (In a real game, this probability shifts as cards are played.)
+rel 0.5::opponent_a_has(rank, suit) = unseen_card(rank, suit)
+
+// If opponent A doesn't have it, opponent B does.
+// Scallop handles the complement probability automatically
+// when using topkproofs provenance.
+rel 0.5::opponent_b_has(rank, suit) = unseen_card(rank, suit)
+
+// ============================================================
+// Lesson 3: Derived Probabilistic Relations
+// ============================================================
+// Rules built on probabilistic facts inherit uncertainty.
+// The probability propagates through the derivation chain.
+// ============================================================
+
+// Does opponent A have a pair of the given rank?
+// Both cards must be in A's hand -- probabilities multiply!
+// We use s1 != s2 to avoid counting the same card twice.
+rel opponent_a_pair(r) =
+  opponent_a_has(r, s1) and opponent_a_has(r, s2) and s1 != s2
+
+// Does opponent A have a bomb (four of a kind)?
+// All 4 suits of the same rank must be with A.
+rel opponent_a_bomb(r) =
+  opponent_a_has(r, "hearts") and
+  opponent_a_has(r, "diamonds") and
+  opponent_a_has(r, "clubs") and
+  opponent_a_has(r, "spades")
+
+// Does opponent A have the rocket (both jokers)?
+rel opponent_a_rocket() =
+  opponent_a_has(16, "black_joker") and
+  opponent_a_has(17, "red_joker")
+
+// ============================================================
+// Lesson 4: Threat Assessment
+// ============================================================
+// We can estimate the probability that an opponent can beat
+// our play. This guides strategic decisions.
+//
+// Note: we bind "r" from my_hand so the variable is grounded.
+// Scallop requires all variables in a rule to be bound.
+// ============================================================
+
+// Ranks present in our hand (helper for binding)
+rel my_rank(r) = my_hand(r, _)
+
+// Can opponent A beat a single of rank r (that we hold)?
+// They need any single card with a higher rank.
+rel opponent_a_beats_single(r) =
+  my_rank(r) and opponent_a_has(r2, _) and r2 > r
+
+// Can opponent A beat a pair of rank r (that we hold)?
+// They need a pair of a higher rank.
+rel opponent_a_beats_pair(r) =
+  my_rank(r) and opponent_a_pair(r2) and r2 > r
+
+// Does opponent B have a bomb of any rank?
+rel opponent_b_bomb(r) =
+  opponent_b_has(r, "hearts") and
+  opponent_b_has(r, "diamonds") and
+  opponent_b_has(r, "clubs") and
+  opponent_b_has(r, "spades")
+
+// Any opponent might have a bomb (can beat non-bomb plays)
+rel opponent_has_bomb_threat() = opponent_a_bomb(_)
+rel opponent_has_bomb_threat() = opponent_b_bomb(_)
+
+// Any opponent might have the rocket
+rel opponent_has_rocket_threat() = opponent_a_rocket()
+
+// ============================================================
+// Lesson 5: Strategic Signals
+// ============================================================
+// Combine probabilistic reasoning to produce strategy hints.
+// ============================================================
+
+// A rank in your hand that is "safe" to play as a single:
+// Aces (14), 2s (mapped to rank 2 in standard), and jokers
+// are generally harder for opponents to beat.
+rel safe_single(r) =
+  my_hand(r, _) and r >= 14
+
+// Ranks where you have a pair in hand.
+// We use s1 != s2 to detect two distinct cards of the same rank.
+rel my_pair(r) =
+  my_hand(r, s1) and my_hand(r, s2) and s1 != s2
+
+// Ranks where you have a bomb in hand (all 4 suits)
+rel my_bomb(r) =
+  my_hand(r, "hearts") and my_hand(r, "diamonds") and
+  my_hand(r, "clubs") and my_hand(r, "spades")
+
+// Do you have the rocket? (Both jokers -- unbeatable!)
+rel my_rocket() =
+  my_hand(16, "black_joker") and my_hand(17, "red_joker")

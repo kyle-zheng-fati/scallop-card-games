@@ -1,0 +1,113 @@
+// ============================================================
+// SCALLOP TUTORIAL - Probabilistic Reasoning in Poker
+// ============================================================
+// File: poker/probability.scl
+//
+// This file teaches Scallop's KILLER FEATURE: probabilistic facts.
+// Unlike standard Datalog, Scallop can tag facts with probabilities
+// and propagate uncertainty through rules automatically.
+//
+// Key concepts:
+//   1. PROBABILISTIC FACTS  -- 0.5::fact()
+//   2. PROVENANCE TRACKING  -- how Scallop propagates probabilities
+//   3. PROBABILISTIC RULES  -- deriving uncertain conclusions
+//
+// Use with: ScallopContext(provenance="topkproofs")
+// ============================================================
+
+// ============================================================
+// Input: Our hand and community cards (injected from Python)
+// ============================================================
+// These are certain facts (probability = 1.0) -- we know our own cards.
+type my_hand(rank: i32, suit: String)
+type community(rank: i32, suit: String)
+
+// ============================================================
+// Lesson: PROBABILISTIC FACTS
+// ============================================================
+// Syntax: rel PROB::fact(args)
+// The number before :: is the probability (0.0 to 1.0).
+//
+// We model what ranks the opponent MIGHT hold.
+// Each rank has some probability of being in the opponent's hand,
+// based on how many of that rank remain in the deck.
+//
+// In a real system, these probabilities would be computed
+// from the remaining deck. Here we use representative values.
+
+// Opponent might hold high cards with varying probability.
+// These represent prior beliefs about opponent's hand strength.
+rel opponent_rank = {
+  0.25::(14,),   // 25% chance opponent has an Ace
+  0.25::(13,),   // 25% chance opponent has a King
+  0.30::(12,),   // 30% chance opponent has a Queen
+  0.30::(11,),   // 30% chance opponent has a Jack
+  0.35::(10,),   // 35% chance opponent has a 10
+  0.40::(9,),    // 40% chance opponent has a 9
+  0.40::(8,),    // 40% chance opponent has an 8
+  0.45::(7,),    // 45% chance opponent has a 7
+  0.45::(6,),    // 45% chance opponent has a 6
+  0.50::(5,),    // 50% chance opponent has a 5
+  0.50::(4,),    // 50% chance opponent has a 4
+  0.50::(3,),    // 50% chance opponent has a 3
+  0.50::(2,),    // 50% chance opponent has a 2
+}
+
+// ============================================================
+// Lesson: COMBINING PROBABILISTIC & CERTAIN FACTS
+// ============================================================
+// Rules that mix certain facts (my_hand) with probabilistic facts
+// (opponent_rank) produce probabilistic conclusions.
+// Scallop's provenance semiring handles the math automatically.
+
+// Collect ranks in our own hand (certain -- probability 1.0).
+rel my_rank(r) = my_hand(r, _)
+
+// Collect ranks from community cards (also certain).
+rel community_rank(r) = community(r, _)
+
+// ============================================================
+// Lesson: PROBABILISTIC DERIVATION
+// ============================================================
+// A rule with a probabilistic body produces a probabilistic head.
+// The output probability depends on the provenance semiring used.
+
+// Opponent has a rank higher than all our ranks.
+// This is probabilistic because opponent_rank is uncertain.
+rel opponent_has_higher(opp_r) = opponent_rank(opp_r) and my_rank(my_r) and opp_r > my_r
+
+// Does the opponent have a potential pair using community cards?
+// This combines uncertain opponent_rank with certain community_rank.
+rel opponent_might_pair() = opponent_rank(r) and community_rank(r)
+
+// ============================================================
+// Lesson: AGGREGATION over probabilistic facts
+// ============================================================
+// We can aggregate probabilistic facts. The count itself is certain,
+// but whether the counted facts hold is uncertain.
+
+// How many of our ranks appear in the community (useful for pairs)?
+rel my_community_hits(n) = n := count(r: my_rank(r) and community_rank(r))
+
+// ============================================================
+// Lesson: BUILDING A THREAT MODEL
+// ============================================================
+// We derive a "threat level" based on probabilistic reasoning.
+// Each threat condition is uncertain, producing a probability.
+
+// Threat: opponent could beat us with a higher card
+rel threat_higher_card() = opponent_has_higher(_)
+
+// Threat: opponent could form a pair with community cards
+rel threat_opponent_pair() = opponent_might_pair()
+
+// Overall "danger" signal: any threat is present
+rel danger() = threat_higher_card()
+rel danger() = threat_opponent_pair()
+
+// ============================================================
+// Lesson: SAFE / CONFIDENT signals
+// ============================================================
+// When we have strong hands, we feel safer.
+// my_community_hits >= 1 means we paired with the board.
+rel we_paired() = my_community_hits(n) and n >= 1

@@ -1,0 +1,147 @@
+// ============================================================
+// SCALLOP TUTORIAL - Poker Hand Evaluation
+// ============================================================
+// File: poker/hand_eval.scl
+//
+// This file teaches several key Scallop concepts:
+//   1. AGGREGATION  -- count, max
+//   2. COMPLEX RULES -- multi-condition rules with "and"
+//   3. NEGATION     -- ~relation() for stratified negation
+//   4. DERIVED RELATIONS -- building layers of logic
+//
+// We evaluate a 5-card poker hand and classify it
+// (pair, flush, straight, full house, etc.)
+// ============================================================
+
+// ============================================================
+// Input Relation (populated from Python via add_facts)
+// ============================================================
+// "type" declares an input relation with typed columns.
+// i32 = 32-bit integer, String = text.
+// Python will inject facts like hand(14, "hearts") for Ace of hearts.
+type hand(rank: i32, suit: String)
+
+// ============================================================
+// Lesson: AGGREGATION -- count
+// ============================================================
+// Syntax: n := count(var: body)
+// This counts distinct values of "var" satisfying "body".
+//
+// rank_count(r, n): for each rank r in the hand,
+//   n = how many cards have that rank (counts distinct suits).
+rel rank_count(r, n) = n := count(s: hand(r, s))
+
+// suit_count(s, n): for each suit s in the hand,
+//   n = how many cards have that suit (counts distinct ranks).
+rel suit_count(s, n) = n := count(r: hand(r, s))
+
+// ============================================================
+// Lesson: PATTERN DETECTION (derived relations)
+// ============================================================
+// A "pair" means exactly 2 cards share a rank.
+// has_pair(r) holds when rank r appears exactly twice.
+rel has_pair(r) = rank_count(r, 2)
+
+// "Three of a kind" / trips: rank appears exactly 3 times.
+rel has_trips(r) = rank_count(r, 3)
+
+// "Four of a kind" / quads: rank appears all 4 times.
+rel has_quads(r) = rank_count(r, 4)
+
+// ============================================================
+// Lesson: AGGREGATION on derived relations
+// ============================================================
+// Count how many distinct ranks form a pair.
+// This distinguishes "one pair" (num_pairs=1) from "two pair" (num_pairs=2).
+rel num_pairs(n) = n := count(r: has_pair(r))
+
+// ============================================================
+// Lesson: FLUSH detection
+// ============================================================
+// A flush means all 5 cards share the same suit.
+// We check if any suit has count = 5.
+// The underscore "_" is a wildcard -- we don't care which suit.
+rel is_flush() = suit_count(_, 5)
+
+// ============================================================
+// Lesson: STRAIGHT detection (consecutive ranks)
+// ============================================================
+// Extract which ranks appear in the hand.
+// hand_rank(r) is true if rank r appears in our hand.
+rel hand_rank(r) = hand(r, _)
+
+// A straight: 5 consecutive ranks starting from some rank r.
+// "r+1", "r+2" etc. use Scallop's built-in arithmetic.
+rel is_straight() = hand_rank(r) and hand_rank(r + 1) and hand_rank(r + 2) and hand_rank(r + 3) and hand_rank(r + 4)
+
+// Special case: the "wheel" (A-2-3-4-5).
+// Ace = 14, so we check for {14, 2, 3, 4, 5} explicitly.
+// Scallop allows multiple rules for the same relation (logical OR).
+rel is_straight() = hand_rank(14) and hand_rank(2) and hand_rank(3) and hand_rank(4) and hand_rank(5)
+
+// ============================================================
+// Lesson: COMPLEX RULES with multiple conditions
+// ============================================================
+// Full house: one rank as trips AND a different rank as a pair.
+// "r1 != r2" ensures they are different ranks.
+rel is_full_house() = has_trips(r1) and has_pair(r2) and r1 != r2
+
+// Straight flush: both a straight AND a flush.
+rel is_straight_flush() = is_straight() and is_flush()
+
+// ============================================================
+// Lesson: NEGATION -- ~relation()
+// ============================================================
+// Scallop uses STRATIFIED NEGATION: ~rel() means "rel is NOT true".
+// The negated relation must be fully computed before it is negated.
+//
+// Hand classification: assign a numeric type to each hand.
+// Higher number = better hand.
+//   9 = Straight Flush
+//   8 = Four of a Kind
+//   7 = Full House
+//   6 = Flush (but not a straight -- excludes straight flush)
+//   5 = Straight (but not a flush -- excludes straight flush)
+//   4 = Three of a Kind (but not full house)
+//   3 = Two Pair
+//   2 = One Pair (and not three of a kind)
+//   1 = High Card (nothing else)
+
+// 9: Straight flush -- the best hand
+rel hand_type(9) = is_straight_flush()
+
+// 8: Four of a kind
+rel hand_type(8) = has_quads(_)
+
+// 7: Full house (trips + pair)
+rel hand_type(7) = is_full_house()
+
+// 6: Flush but NOT a straight (negation excludes straight flush)
+rel hand_type(6) = is_flush() and ~is_straight()
+
+// 5: Straight but NOT a flush (negation excludes straight flush)
+rel hand_type(5) = is_straight() and ~is_flush()
+
+// 4: Three of a kind, but NOT a full house
+// (full house also has trips, so we must exclude it)
+rel hand_type(4) = has_trips(_) and ~is_full_house()
+
+// 3: Two pair -- exactly 2 distinct ranks form pairs
+rel hand_type(3) = num_pairs(2)
+
+// 2: One pair -- exactly 1 rank forms a pair, and no trips
+rel hand_type(2) = num_pairs(1) and ~has_trips(_)
+
+// 1: High card -- no pairs, no trips, no straight, no flush
+rel hand_type(1) = num_pairs(0) and ~has_trips(_) and ~is_straight() and ~is_flush()
+
+// ============================================================
+// Lesson: MAX AGGREGATION
+// ============================================================
+// Syntax: h := max(x: relation(x))
+// Finds the maximum value of x across all facts in relation.
+//
+// A hand might satisfy multiple classifications
+// (e.g., a full house has trips AND a pair).
+// We pick the BEST (highest) classification.
+rel best_hand(h) = h := max(x: hand_type(x))
